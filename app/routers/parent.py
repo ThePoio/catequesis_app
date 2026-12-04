@@ -1,6 +1,8 @@
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -8,9 +10,46 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.deps import ensure_parent_child_scope, require_roles
 from app.models import CentroCatequesis, CodigoSello, LibroGrado, Nino, RolUsuario, SelloDomingo, Usuario
-from app.schemas import CanjearCodigoPayload, NinoCreate, NinoOut, ProfileUpdate, SelloDomingoOut, UsuarioOut
+from app.schemas import (
+    CanjearCodigoPayload,
+    CentroOut,
+    LibroOut,
+    NinoCreate,
+    NinoOut,
+    NinoRegistrationOptions,
+    ProfileUpdate,
+    SelloDomingoOut,
+    UsuarioOut,
+)
 
 router = APIRouter(prefix="/padres", tags=["Padres"])
+
+
+@router.get("/registro-nino", include_in_schema=False)
+def child_registration_view() -> FileResponse:
+    view_path = Path(__file__).resolve().parents[1] / "views" / "registro_nino.html"
+    return FileResponse(view_path, media_type="text/html")
+
+
+@router.get("/opciones-registro", response_model=NinoRegistrationOptions)
+def child_registration_options(
+    db: Session = Depends(get_db),
+    _: Usuario = Depends(require_roles(RolUsuario.PADRE)),
+) -> NinoRegistrationOptions:
+    centers = db.scalars(
+        select(CentroCatequesis)
+        .where(CentroCatequesis.activo.is_(True))
+        .order_by(CentroCatequesis.nombre)
+    ).all()
+    books = db.scalars(
+        select(LibroGrado)
+        .where(LibroGrado.activo.is_(True))
+        .order_by(LibroGrado.orden)
+    ).all()
+    return NinoRegistrationOptions(
+        centros=[CentroOut.model_validate(center) for center in centers],
+        libros=[LibroOut.model_validate(book) for book in books],
+    )
 
 
 @router.get("/mi-perfil", response_model=UsuarioOut)

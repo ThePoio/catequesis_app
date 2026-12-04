@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
 from app.models import RolUsuario
 
@@ -70,15 +70,38 @@ class ProfileUpdate(BaseModel):
 
 
 class NinoBase(BaseModel):
-    nombre_completo: str
+    nombre_completo: str = Field(min_length=1, max_length=150)
     fecha_nacimiento: date
-    libro_id: int
-    centro_id: int
-    nombre_padre_1: str
-    nombre_padre_2: str | None = None
-    domicilio: str
-    telefono_1: str
-    telefono_2: str | None = None
+    libro_id: int = Field(gt=0)
+    centro_id: int = Field(gt=0)
+    nombre_padre_1: str = Field(min_length=1, max_length=150)
+    nombre_padre_2: str | None = Field(default=None, max_length=150)
+    domicilio: str = Field(min_length=1, max_length=250)
+    telefono_1: str = Field(min_length=1, max_length=30)
+    telefono_2: str | None = Field(default=None, max_length=30)
+
+    @field_validator("fecha_nacimiento")
+    @classmethod
+    def validate_birth_date(cls, value: date) -> date:
+        if value > date.today():
+            raise ValueError("La fecha de nacimiento no puede ser futura")
+        return value
+
+    @field_validator("nombre_completo", "nombre_padre_1", "domicilio", "telefono_1")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Este campo es obligatorio")
+        return value
+
+    @field_validator("nombre_padre_2", "telefono_2")
+    @classmethod
+    def strip_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
 
 
 class NinoCreate(NinoBase):
@@ -104,6 +127,19 @@ class NinoOut(NinoBase):
     activo: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field
+    @property
+    def edad(self) -> int:
+        today = date.today()
+        return today.year - self.fecha_nacimiento.year - (
+            (today.month, today.day) < (self.fecha_nacimiento.month, self.fecha_nacimiento.day)
+        )
+
+
+class NinoRegistrationOptions(BaseModel):
+    centros: list[CentroOut]
+    libros: list[LibroOut]
 
 
 class StaffCenterUpdate(BaseModel):

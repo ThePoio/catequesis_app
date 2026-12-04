@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Registrar niño | Catequesis Parroquial</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #202b3c; background: #f3f6fa; }
+    body { margin: 0; padding: 2rem 1rem; }
+    main { max-width: 720px; margin: auto; padding: 2rem; background: white; border-radius: 12px; box-shadow: 0 8px 28px #15223818; }
+    h1 { margin-top: 0; color: #173c70; }
+    p { line-height: 1.5; }
+    form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    label { display: grid; gap: .4rem; font-weight: 600; }
+    input, select, button { box-sizing: border-box; width: 100%; padding: .7rem; border: 1px solid #aeb9c8; border-radius: 6px; font: inherit; }
+    button { grid-column: 1 / -1; color: white; background: #174f91; border: 0; cursor: pointer; font-weight: 700; }
+    button:disabled { opacity: .65; cursor: wait; }
+    .full { grid-column: 1 / -1; }
+    .hint { color: #526174; font-size: .9rem; font-weight: 400; }
+    #status { min-height: 1.5rem; }
+    #status[data-kind="error"] { color: #a32121; }
+    #status[data-kind="success"] { color: #17613a; }
+    [hidden] { display: none !important; }
+    @media (max-width: 560px) {
+      main { padding: 1.25rem; }
+      form { grid-template-columns: 1fr; }
+      .full, button { grid-column: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Registrar a un niño</h1>
+    <p>Inicia sesión con tu cuenta de padre o madre para asociar el registro a tu perfil.</p>
+
+    <form id="login-form">
+      <label class="full">Correo electrónico
+        <input name="username" type="email" autocomplete="username" required>
+      </label>
+      <label class="full">Contraseña
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit">Iniciar sesión</button>
+    </form>
+
+    <form id="child-form" hidden>
+      <label class="full">Nombre completo del niño
+        <input name="nombre_completo" maxlength="150" required>
+      </label>
+      <label>Fecha de nacimiento
+        <input id="fecha-nacimiento" name="fecha_nacimiento" type="date" required>
+      </label>
+      <label>Edad
+        <input id="edad" type="text" placeholder="Se calcula con la fecha" readonly>
+      </label>
+      <label>Libro o grado
+        <select name="libro_id" required><option value="">Selecciona un grado</option></select>
+      </label>
+      <label>Centro de catequesis
+        <select name="centro_id" required><option value="">Selecciona un centro</option></select>
+      </label>
+      <label>Nombre de mamá/papá (obligatorio)
+        <input name="nombre_padre_1" maxlength="150" required>
+      </label>
+      <label>Nombre del segundo padre/madre (opcional)
+        <input name="nombre_padre_2" maxlength="150">
+      </label>
+      <label class="full">Domicilio
+        <input name="domicilio" maxlength="250" required>
+      </label>
+      <label>Teléfono (obligatorio)
+        <input name="telefono_1" type="tel" maxlength="30" required>
+      </label>
+      <label>Segundo teléfono (opcional)
+        <input name="telefono_2" type="tel" maxlength="30">
+      </label>
+      <button type="submit">Guardar registro</button>
+    </form>
+    <p id="status" class="full" role="status" aria-live="polite"></p>
+  </main>
+
+  <script>
+    const loginForm = document.querySelector("#login-form");
+    const childForm = document.querySelector("#child-form");
+    const statusMessage = document.querySelector("#status");
+    const birthDateInput = document.querySelector("#fecha-nacimiento");
+    const ageInput = document.querySelector("#edad");
+    let accessToken = null;
+
+    function showStatus(message, kind = "") {
+      statusMessage.textContent = message;
+      statusMessage.dataset.kind = kind;
+    }
+
+    async function readResponse(response) {
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = Array.isArray(body.detail)
+          ? body.detail.map((item) => item.msg).join(", ")
+          : body.detail;
+        throw new Error(detail || "No fue posible completar la solicitud.");
+      }
+      return body;
+    }
+
+    async function loadOptions() {
+      const response = await fetch("/padres/opciones-registro", {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      const options = await readResponse(response);
+      const centerSelect = childForm.elements.centro_id;
+      const bookSelect = childForm.elements.libro_id;
+
+      for (const center of options.centros) {
+        const option = document.createElement("option");
+        option.value = center.id;
+        option.textContent = center.nombre;
+        centerSelect.append(option);
+      }
+      for (const book of options.libros) {
+        const option = document.createElement("option");
+        option.value = book.id;
+        option.textContent = book.nombre;
+        bookSelect.append(option);
+      }
+      if (!options.centros.length || !options.libros.length) {
+        showStatus("No hay centros o libros/grados activos disponibles.", "error");
+      }
+    }
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = loginForm.querySelector("button");
+      button.disabled = true;
+      showStatus("");
+      try {
+        const response = await fetch("/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams(new FormData(loginForm))
+        });
+        const result = await readResponse(response);
+        accessToken = result.access_token;
+        await loadOptions();
+        loginForm.hidden = true;
+        childForm.hidden = false;
+        if (!statusMessage.textContent) showStatus("Sesión iniciada. Completa los datos del niño.");
+      } catch (error) {
+        showStatus(error.message, "error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    const todayForInput = new Date();
+    birthDateInput.max = [
+      todayForInput.getFullYear(),
+      String(todayForInput.getMonth() + 1).padStart(2, "0"),
+      String(todayForInput.getDate()).padStart(2, "0")
+    ].join("-");
+    birthDateInput.addEventListener("input", () => {
+      if (!birthDateInput.value) {
+        ageInput.value = "";
+        return;
+      }
+      const [year, month, day] = birthDateInput.value.split("-").map(Number);
+      const today = new Date();
+      ageInput.value = today.getFullYear() - year
+        - ((today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) ? 1 : 0);
+    });
+
+    childForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = childForm.querySelector("button");
+      button.disabled = true;
+      showStatus("");
+      const formData = new FormData(childForm);
+      const payload = Object.fromEntries(formData.entries());
+      payload.libro_id = Number(payload.libro_id);
+      payload.centro_id = Number(payload.centro_id);
+      payload.nombre_padre_2 = payload.nombre_padre_2.trim() || null;
+      payload.telefono_2 = payload.telefono_2.trim() || null;
+
+      try {
+        const response = await fetch("/padres/mis-ninos", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${accessToken}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+        const child = await readResponse(response);
+        childForm.reset();
+        ageInput.value = "";
+        showStatus(`Registro guardado. Edad actual: ${child.edad} años.`, "success");
+      } catch (error) {
+        if (error.message === "No autorizado") {
+          accessToken = null;
+          childForm.hidden = true;
+          loginForm.hidden = false;
+        }
+        showStatus(error.message, "error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

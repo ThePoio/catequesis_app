@@ -10,7 +10,12 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 180
     database_url: str = "postgresql+psycopg://catequesis_user:changeme@db:5432/catequesis"
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False)
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
 
 
 @lru_cache
